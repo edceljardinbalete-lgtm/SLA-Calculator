@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SLA Performance Calculator</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand"><span class="logo">SLA</span><div><strong>SLA Calculator</strong><small>Recovery dashboard</small></div></div>
+    <nav id="nav">
+      <a href="#dashboard" data-view="dashboard"><i>▦</i>Dashboard</a>
+      <a href="#import" data-view="import"><i>⇪</i>Weekly Import</a>
+      <a href="#tracker" data-view="tracker"><i>☰</i>Daily Tracker</a>
+      <a href="#recovery" data-view="recovery"><i>↻</i>Recovery Calculator</a>
+      <a href="#probability" data-view="probability"><i>%</i>Probability Analysis</a>
+      <a href="#whatif" data-view="whatif"><i>⚙</i>What-If Simulator</a>
+      <a href="#skills" data-view="skills"><i>◧</i>Skill Breakdown</a>
+      <a href="#settings" data-view="settings"><i>✎</i>Settings</a>
+    </nav>
+    <p class="side-note">All data stays in this browser (IndexedDB). Nothing is uploaded anywhere.</p>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <button class="icon-btn menu-btn" id="menuBtn" aria-label="Menu">☰</button>
+      <h1 id="viewTitle">Dashboard</h1>
+      <div class="top-actions">
+        <label class="month-pick"><span>Reporting month</span> <input type="month" id="monthPick" pattern="\d{4}-\d{2}" placeholder="YYYY-MM"></label>
+        <button class="icon-btn" id="themeBtn" aria-label="Toggle dark mode" title="Toggle light/dark">◐</button>
+      </div>
+    </header>
+    <div id="banner" class="banner" hidden></div>
+
+    <!-- ============ DASHBOARD ============ -->
+    <section class="view" id="view-dashboard">
+      <div class="status-card card" id="statusCard"></div>
+      <div class="kpis" id="kpis"></div>
+      <div class="grid two">
+        <div class="card">
+          <h2>Forecast &amp; assumptions</h2>
+          <div class="form-grid">
+            <label>Forecast mode
+              <select id="d-mode"><option value="calendar">Calendar-day projection</option><option value="working">Working-day projection</option></select></label>
+            <label>Override remaining calls <input type="number" id="d-override" min="0" step="1" placeholder="auto"></label>
+            <label>Assumed future SLA (%) <input type="number" id="d-future" min="0" max="100" step="0.1"></label>
+          </div>
+          <ul class="assump" id="assumptions"></ul>
+        </div>
+        <div class="card"><h2>Recommendations</h2><ul class="recs" id="recs"></ul></div>
+      </div>
+      <div class="card"><h2>SLA trend <small>daily vs cumulative (call-weighted)</small></h2><div class="legend" id="trendLegend"></div><div class="chart" id="trendChart"></div></div>
+      <div class="card"><h2>Recovery projection <small>projected month-end SLA by remaining calls and future SLA</small></h2><div class="legend" id="projLegend"></div><div class="chart" id="projChart"></div></div>
+      <div class="grid two">
+        <div class="card"><h2>Probability of reaching target <small>by future per-call SLA</small></h2><div id="probBars"></div>
+          <p class="muted small">Model estimate, not a prediction. See Probability Analysis for assumptions.</p></div>
+        <div class="card"><h2>Skill performance</h2><div id="dashSkills"></div></div>
+      </div>
+    </section>
+
+    <!-- ============ WEEKLY IMPORT ============ -->
+    <section class="view" id="view-import" hidden>
+      <div class="card">
+        <h2>Import weekly SLA report <small>.xlsx · .xls · .csv</small></h2>
+        <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose or drop report files">
+          <div class="drop-icon">⇪</div>
+          <p><strong>Drop weekly report files here</strong> or <u>click to choose</u></p>
+          <p class="muted small">Reports grouped by <code>SKILL: name</code> or with a Skill column. Multiple files allowed. Parsed locally in your browser.</p>
+          <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" multiple hidden>
+        </div>
+        <p class="muted small">Importing into reporting month <strong id="impMonth"></strong>. Records dated in other months are never imported — switch the month first.</p>
+      </div>
+      <div id="pending"></div>
+      <div class="card"><h2>Monthly coverage <small id="coverageSub"></small></h2><div class="coverage" id="coverage"></div></div>
+      <div class="card">
+        <h2>Import history</h2>
+        <div class="table-wrap"><table id="historyTable"><thead><tr><th>File</th><th>Imported</th><th>Month</th><th>Reporting period</th><th>Skills</th><th class="r">Stored</th><th class="r">Calls</th><th>Result</th><th></th></tr></thead><tbody></tbody></table></div>
+        <p class="muted small" id="historyEmpty" hidden>No imports yet.</p>
+      </div>
+      <div class="card">
+        <h2>Export, backup &amp; restore</h2>
+        <div class="btn-row">
+          <button class="btn" id="expCsv">Export month (CSV)</button>
+          <button class="btn" id="expXlsx">Export month (Excel)</button>
+          <button class="btn" id="expBackup">Full backup (JSON)</button>
+          <button class="btn" id="restoreBtn">Restore backup…</button>
+          <input type="file" id="restoreInput" accept=".json,application/json" hidden>
+          <button class="btn danger" id="delMonth">Delete all records this month</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ DAILY TRACKER ============ -->
+    <section class="view" id="view-tracker" hidden>
+      <div class="card">
+        <h2 id="formTitle">Add daily record</h2>
+        <form id="recForm" class="form-grid" autocomplete="off" novalidate>
+          <label>Date <input type="date" id="f-date" required></label>
+          <label>Skill <input type="text" id="f-skill" list="skillList" required><datalist id="skillList"></datalist></label>
+          <label>Total calls <input type="number" id="f-total" min="0" step="1" required></label>
+          <label>Successful calls <input type="number" id="f-success" min="0" step="1" required></label>
+          <label>SLA % <input type="number" id="f-sla" min="0" max="100" step="0.01"></label>
+          <label>Avg speed of answer (sec) <input type="number" id="f-asa" min="0" step="any"></label>
+          <label>Max queue wait (sec) <input type="number" id="f-wait" min="0" step="any"></label>
+          <label>Avg handle time (sec) <input type="number" id="f-aht" min="0" step="any"></label>
+          <div class="btn-row span">
+            <button class="btn primary" type="submit" id="f-submit">Add record</button>
+            <button class="btn" type="button" id="f-cancel" hidden>Cancel edit</button>
+            <span class="form-msg" id="f-msg" role="alert"></span>
+          </div>
+        </form>
+        <p class="muted small">SLA % and successful calls stay linked: typing a percentage sets successful calls to the nearest whole number.</p>
+      </div>
+      <div class="card">
+        <h2>Records <small id="recCount"></small></h2>
+        <div class="filters">
+          <label>From <input type="date" id="flt-from"></label>
+          <label>To <input type="date" id="flt-to"></label>
+          <label>Skill <select id="flt-skill"><option value="">All skills</option></select></label>
+          <button class="btn" id="flt-clear" type="button">Clear</button>
+          <span class="spacer"></span>
+          <button class="btn" id="trkExport" type="button">Export CSV</button>
+          <button class="btn" id="trkImport" type="button">Import report…</button>
+          <button class="btn danger" id="trkReset" type="button">Reset to sample data</button>
+        </div>
+        <div class="table-wrap"><table id="recTable"><thead><tr><th>Date</th><th>Skill</th><th class="r">Calls</th><th class="r">Successful</th><th class="r">Missed</th><th class="r">SLA %</th><th class="r">ASA</th><th class="r">Max wait</th><th class="r">AHT</th><th>Source</th><th></th></tr></thead><tbody></tbody></table></div>
+      </div>
+      <div class="card"><h2>Monthly summary</h2><div class="summary-grid" id="monthSummary"></div></div>
+    </section>
+
+    <!-- ============ RECOVERY ============ -->
+    <section class="view" id="view-recovery" hidden>
+      <div class="grid two">
+        <div class="card">
+          <h2>Inputs <small>prefilled from your data; edit freely</small></h2>
+          <div class="form-grid one">
+            <label>Current total calls <input type="number" id="rc-total" min="0" step="1"></label>
+            <label>Current successful calls <input type="number" id="rc-success" min="0" step="1"></label>
+            <label>Monthly SLA target (%) <input type="number" id="rc-target" min="0" max="100" step="0.01"></label>
+            <label>Expected remaining calls <input type="number" id="rc-remaining" min="0" step="1"></label>
+            <label>Expected future SLA (%) <input type="number" id="rc-future" min="0" max="100" step="0.1"></label>
+            <label>Remaining working days <input type="number" id="rc-days" min="0" step="1"></label>
+          </div>
+          <div class="btn-row"><button class="btn" id="rc-reset">Reset to tracker data</button><span class="form-msg" id="rc-msg"></span></div>
+        </div>
+        <div class="card"><h2>Result</h2><div id="rcStatus"></div><dl class="results" id="rcOut"></dl></div>
+      </div>
+      <div class="card"><h2>Feasibility <small>three different questions</small></h2><div class="tiers" id="rcTiers"></div></div>
+    </section>
+
+    <!-- ============ PROBABILITY ============ -->
+    <section class="view" id="view-probability" hidden>
+      <div class="grid two">
+        <div class="card">
+          <h2>Assumptions <small>adjustable</small></h2>
+          <div class="form-grid one">
+            <label>Current successful calls <input type="number" id="pb-success" min="0" step="1"></label>
+            <label>Current total calls <input type="number" id="pb-total" min="0" step="1"></label>
+            <label>Expected remaining calls (N) <input type="number" id="pb-remaining" min="0" step="1"></label>
+            <label>Per-call success probability (%) <input type="number" id="pb-p" min="0" max="100" step="0.1"></label>
+            <label>Monthly target (%) <input type="number" id="pb-target" min="0" max="100" step="0.01"></label>
+          </div>
+          <div class="btn-row"><button class="btn" id="pb-reset">Reset to tracker data</button><span class="form-msg" id="pb-msg"></span></div>
+        </div>
+        <div class="card"><h2>Estimated probability</h2><div id="pbOut"></div></div>
+      </div>
+      <div class="grid two">
+        <div class="card"><h2>Scenarios</h2><div class="table-wrap"><table id="pbTable"><thead><tr><th>Future SLA</th><th class="r">Needed successes (K)</th><th class="r">Expected final SLA</th><th class="r">Probability</th></tr></thead><tbody></tbody></table></div></div>
+        <div class="card"><h2>Probability curve</h2><div class="chart" id="pbChart"></div></div>
+      </div>
+      <div class="card explain">
+        <h2>How to read this</h2>
+        <p><strong>Required SLA ≠ probability.</strong> The <em>required</em> SLA is the arithmetic you must hit on the remaining calls. The <em>probability</em> is the model's estimate of how likely you are to actually hit it, given an assumed per-call success rate.</p>
+        <p>Model: the number of future successful calls X follows a Binomial(N, P) distribution, and Probability = P(X ≥ K), where K is the minimum successful calls needed. It assumes <strong>independent calls</strong> and a <strong>constant per-call success probability</strong>. Real queues have busy days, staffing changes and correlated misses, so treat it as a guide, not a guarantee.</p>
+      </div>
+    </section>
+
+    <!-- ============ WHAT-IF ============ -->
+    <section class="view" id="view-whatif" hidden>
+      <div class="grid two">
+        <div class="card">
+          <h2>What if…</h2>
+          <p class="muted small" id="wiBase"></p>
+          <div class="slider-row"><label for="wi-calls-n">Remaining calls</label><input type="range" id="wi-calls-r" min="0" max="2000" step="1"><input type="number" id="wi-calls-n" min="0" max="500000" step="1"></div>
+          <div class="slider-row"><label for="wi-fut-n">Future SLA (%)</label><input type="range" id="wi-fut-r" min="0" max="100" step="0.1"><input type="number" id="wi-fut-n" min="0" max="100" step="0.1"></div>
+          <div class="slider-row"><label for="wi-tgt-n">Target SLA (%)</label><input type="range" id="wi-tgt-r" min="0" max="100" step="0.1"><input type="number" id="wi-tgt-n" min="0" max="100" step="0.1"></div>
+          <div class="btn-row"><button class="btn" id="wi-preset">500 calls @ 95%</button><button class="btn" id="wi-forecast">Use forecast &amp; settings</button></div>
+        </div>
+        <div class="card"><h2>Outcome</h2><div id="wiStatus"></div><dl class="results" id="wiOut"></dl><p class="sentence" id="wiSentence"></p></div>
+      </div>
+    </section>
+
+    <!-- ============ SKILLS ============ -->
+    <section class="view" id="view-skills" hidden>
+      <div class="card"><h2>Contribution to overall SLA <small>points of the overall % supplied by each skill</small></h2><div id="contribBar"></div></div>
+      <div class="grid two" id="skillCards"></div>
+      <div class="card"><h2>Daily SLA by skill</h2><div class="legend" id="skillLegend"></div><div class="chart" id="skillChart"></div></div>
+    </section>
+
+    <!-- ============ SETTINGS ============ -->
+    <section class="view" id="view-settings" hidden>
+      <div class="grid two">
+        <div class="card">
+          <h2>Targets &amp; calendar</h2>
+          <div class="form-grid one">
+            <label>Monthly SLA target (%) <input type="number" id="s-target" min="0" max="100" step="0.01"></label>
+            <label>As-of date <small class="muted">(blank = latest recorded date)</small> <input type="date" id="s-asof"></label>
+            <label>Working days of the week
+              <span class="checks" id="s-workdays"></span></label>
+            <label>Holidays / non-working dates <small class="muted">comma-separated YYYY-MM-DD</small> <input type="text" id="s-holidays" placeholder="2026-12-25"></label>
+            <span class="form-msg" id="s-msg"></span>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Appearance &amp; data</h2>
+          <div class="form-grid one">
+            <label>Theme <select id="s-theme"><option value="auto">Match system</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+          </div>
+          <div class="btn-row"><button class="btn danger" id="s-sample">Reset to sample data</button><button class="btn danger" id="s-clear">Delete all data</button></div>
+          <p class="muted small">Forecast mode, call-volume override and future-SLA assumption are on the Dashboard. The reporting month is in the top bar.</p>
+        </div>
+      </div>
+      <div class="card explain">
+        <h2>How the numbers work</h2>
+        <ul>
+          <li><strong>Current SLA</strong> = successful ÷ total calls (call-weighted across every day and skill, never an average of daily percentages).</li>
+          <li><strong>Required successful calls</strong> = ⌈target × (current + remaining) − current successful⌉ (exact integer arithmetic).</li>
+          <li><strong>Required remaining SLA</strong> = that figure ÷ remaining calls.</li>
+          <li><strong>Minimum consecutive successful calls</strong> = ⌈(target × current − successful) ÷ (1 − target)⌉.</li>
+          <li><strong>Remaining days</strong> are counted from the as-of date to the end of the <em>reporting</em> month, not your computer's date.</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="calc.js"></script>
+<script src="importer.js"></script>
+<script src="script.js"></script>
+</body>
+</html>
