@@ -1,7 +1,7 @@
 name: Deploy to GitHub Pages
 on:
   push:
-    branches: [main, claude/peaceful-tesla-p37in8]
+    branches: [main, claude/ecstatic-sagan-6euvob]
   workflow_dispatch:
 permissions:
   contents: read
